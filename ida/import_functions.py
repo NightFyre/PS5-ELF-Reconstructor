@@ -82,9 +82,28 @@ def ImportFunction(Start, End):
 
 def Main():
 
+    # Select the recovered function range table.
+    CsvPath = ida_kernwin.ask_file(
+        False,
+        "*.csv",
+        "Select recovered function ranges"
+    )
+
+    if not CsvPath:
+        print("[NightFyre] Import cancelled")
+        return
+
+    CsvPath = Path(CsvPath)
+
+    if not CsvPath.is_file():
+        print("[NightFyre] Invalid CSV path")
+        return
+
+    LogPath = CsvPath.parent / "function_import.log"
+
     ImageBase = ida_nalt.get_imagebase()
 
-    with open(CSV_PATH, newline="") as File:
+    with open(CsvPath, newline="") as File:
         Ranges = list(csv.DictReader(File))
 
     if IMPORT_LIMIT:
@@ -123,7 +142,7 @@ def Main():
 
     try:
 
-        with open(LOG_PATH, "w") as Log:
+        with open(LogPath, "w") as Log:
 
             Log.write("Start,End,Result\n")
 
@@ -187,7 +206,7 @@ def Main():
     print("-" * 48)
     print(f"Processed: {Processed:,}")
     print(f"Elapsed: {Elapsed:.2f} seconds")
-    print(f"Log: {LOG_PATH}")
+    print(f"Log: {LogPath}")
 
 
 if __name__ == "__main__":
