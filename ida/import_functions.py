@@ -18,16 +18,9 @@ import ida_nalt
 import ida_segment
 import ida_ua
 
+from pathlib import Path
+import ida_kernwin
 
-CSV_PATH = (
-    r"P:\mnt\src\[PS5]\GAMES\GTA-VI"
-    r"\01.002.001\analysis\function_ranges.csv"
-)
-
-LOG_PATH = (
-    r"P:\mnt\src\[PS5]\GAMES\GTA-VI"
-    r"\01.002.001\analysis\function_import.log"
-)
 
 # Set to 1000 for the initial test.
 # Set to 0 to import all recovered ranges.
