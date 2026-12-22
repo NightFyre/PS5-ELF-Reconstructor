@@ -100,3 +100,17 @@ GTA VI, Demon's Souls and Elden Ring:
 - Sony NID resolution is not implemented.
 - Additional cross-title IDA testing remains pending.
 
+
+### Portable IDA importer validation
+
+- Native IDA CSV file selection dialog.
+- Automatic log placement alongside selected CSV.
+- Removed hardcoded environment-specific paths.
+
+| Title | Imported ranges | Failures | Duration |
+|---|---:|---:|---:|
+| GTA VI | 275856 | 0 | 151.42s |
+| Demon's Souls | 132353 | 0 | 30.69s |
+| Total | 408209 | 0 | 182.11s |
+
+Demon's Souls validated using the portable importer.
