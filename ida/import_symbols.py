@@ -13,6 +13,9 @@ import ida_nalt
 import ida_kernwin
 import ida_netnode
 
+import ida_diskio
+from pathlib import Path
+
 
 NID_SUFFIX = bytes.fromhex(
     "518D64A635DED8C1E6B039B1C3E55230"
@@ -50,18 +53,20 @@ def LoadSymbols(Path):
 
 
 def Main():
-    Path = ida_kernwin.ask_file(
-        False,
-        "*.txt",
-        "Select PS5 symbol database"
-    )
+    SymbolPath = Path(
+        ida_diskio.idadir("cfg")
+    ) / "ps5_symbols.txt"
 
-    if not Path:
+    if not SymbolPath.is_file():
+        ida_kernwin.warning(
+            "PS5 symbol database not found:\n{}".format(SymbolPath)
+        )
         return
 
     print("[NightFyre] Loading symbol database...")
+    print("[NightFyre] Database: {}".format(SymbolPath))
 
-    Symbols = LoadSymbols(Path)
+    Symbols = LoadSymbols(SymbolPath)
 
     Stats = {
         "Total": 0,
