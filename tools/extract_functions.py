@@ -1,10 +1,184 @@
 #!/usr/bin/env python3
-# NightFyre Frameworks | PS5 ELF Reconstructor | v0.1.1
+# NightFyre Frameworks | PS5 ELF Reconstructor | v0.1.2
 import argparse
 import csv
 import struct
 from pathlib import Path
 
+def ReadLEB128(Data, Cursor, Limit, Signed=False):
+    Value = 0
+    Shift = 0
+
+    while Cursor < Limit:
+        Byte = Data[Cursor]
+        Cursor += 1
+
+        Value |= (Byte & 0x7F) << Shift
+        Shift += 7
+
+        if Shift > 70:
+            raise ValueError('Invalid LEB128 value')
+
+        if Byte & 0x80:
+            continue
+
+        if Signed and Byte & 0x40:
+            Value -= 1 << Shift
+
+        return Value, Cursor
+
+    raise ValueError('Truncated LEB128 value')
+
+
+def SkipEncodedPointer(Data, Cursor, Limit, Encoding):
+    if Encoding == 0xFF:
+        return Cursor
+
+    Format = Encoding & 0x0F
+    Application = Encoding & 0x70
+
+    # Aligned pointers require separate address-aware handling.
+    if Application not in (0, 0x10, 0x20, 0x30, 0x40):
+        raise ValueError(
+            f'Unsupported pointer application: 0x{Encoding:02X}'
+        )
+
+    if Format in (0x01, 0x09):
+        _, Cursor = ReadLEB128(
+            Data, Cursor, Limit, Format == 0x09
+        )
+        return Cursor
+
+    Sizes = {
+        0x00: 8,
+        0x02: 2,
+        0x03: 4,
+        0x04: 8,
+        0x0A: 2,
+        0x0B: 4,
+        0x0C: 8,
+    }
+
+    if Format not in Sizes:
+        raise ValueError(
+            f'Unsupported pointer format: 0x{Encoding:02X}'
+        )
+
+    Cursor += Sizes[Format]
+
+    if Cursor > Limit:
+        raise ValueError('Truncated encoded pointer')
+
+    return Cursor
+
+
+def ParseCie(Data, Offset, Length):
+    Limit = Offset + Length + 4
+    Cursor = Offset + 8
+
+    if Limit > len(Data) or Cursor >= Limit:
+        raise ValueError('Truncated CIE')
+
+    Version = Data[Cursor]
+    Cursor += 1
+
+    if Version != 1:
+        raise ValueError(f'Unsupported CIE version: {Version}')
+
+    # Read the null-terminated augmentation string.
+    End = Data.find(b'\x00', Cursor, Limit)
+
+    if End == -1:
+        raise ValueError('Invalid CIE augmentation string')
+
+    Augmentation = Data[Cursor:End].decode('ascii')
+    Cursor = End + 1
+
+    CodeAlignment, Cursor = ReadLEB128(
+        Data, Cursor, Limit
+    )
+
+    DataAlignment, Cursor = ReadLEB128(
+        Data, Cursor, Limit, True
+    )
+
+    if Cursor >= Limit:
+        raise ValueError('Missing return register')
+
+    ReturnRegister = Data[Cursor]
+    Cursor += 1
+
+    if (
+        CodeAlignment != 1
+        or DataAlignment != -8
+        or ReturnRegister != 16
+    ):
+        raise ValueError('Unsupported CIE alignment or register')
+
+    if not Augmentation.startswith('z'):
+        raise ValueError(
+            f'Unsupported CIE augmentation: {Augmentation}'
+        )
+
+    AugmentationLength, Cursor = ReadLEB128(
+        Data, Cursor, Limit
+    )
+
+    AugmentationEnd = Cursor + AugmentationLength
+
+    if AugmentationEnd > Limit:
+        raise ValueError('Invalid augmentation length')
+
+    FdeEncoding = None
+    LsdaEncoding = None
+    PersonalityEncoding = None
+
+    for Character in Augmentation[1:]:
+        if Character == 'S':
+            continue
+
+        if Cursor >= AugmentationEnd:
+            raise ValueError('Truncated augmentation data')
+
+        Encoding = Data[Cursor]
+        Cursor += 1
+
+        if Character == 'R':
+            FdeEncoding = Encoding
+
+        elif Character == 'L':
+            LsdaEncoding = Encoding
+
+        elif Character == 'P':
+            PersonalityEncoding = Encoding
+
+            Cursor = SkipEncodedPointer(
+                Data,
+                Cursor,
+                AugmentationEnd,
+                Encoding
+            )
+
+        else:
+            raise ValueError(
+                f'Unsupported augmentation: {Character}'
+            )
+
+    if Cursor != AugmentationEnd:
+        raise ValueError('Augmentation length mismatch')
+
+    # The existing FDE decoder requires pcrel/sdata4.
+    if FdeEncoding != 0x1B:
+        raise ValueError(
+            f'Unsupported FDE encoding: {FdeEncoding}'
+        )
+
+    return {
+        'Augmentation': Augmentation,
+        'FdeEncoding': FdeEncoding,
+        'LsdaEncoding': LsdaEncoding,
+        'PersonalityEncoding': PersonalityEncoding,
+    }
 
 def Extract(Data):
     if len(Data) < 64 or Data[:6] != b'\x7fELF\x02\x01':
@@ -33,7 +207,7 @@ def Extract(Data):
     EhStart = Base+4+Relative
     if not Count or 12+Count*8 > Size:
         raise ValueError('Invalid unwind table size')
-    Rows, Cies = [], set()
+    Rows, Cies = [], {}
     PreviousEnd = -1
     for I in range(Count):
         StartRel, FdeRel = struct.unpack_from('<ii', Data, O+12+I*8)
@@ -50,13 +224,23 @@ def Extract(Data):
             C = Offset(Cie, 8)
             L, Id = struct.unpack_from('<II', Data, C)
             if Id or L < 9 or L == 0xffffffff:
-                raise ValueError('Invalid CIE')
-            Offset(Cie, L+4)
-            # Exact validated CIE prefix: version 1, zR, align 1/-8,
-            # RIP register 16, augmentation length 1, pcrel sdata4.
-            if Data[C+8:C+17] != bytes((1,122,82,0,1,0x78,16,1,0x1b)):
-                raise ValueError(f'Unsupported CIE encoding at 0x{Cie:X}')
-            Cies.add(Cie)
+                raise ValueError(
+                    f'Invalid CIE at 0x{Cie:X}'
+                )
+            Offset(Cie, L + 4)
+            try:
+                Metadata = ParseCie(Data, C, L)
+            except ValueError as Error:
+                raise ValueError(
+                    f'CIE at 0x{Cie:X}: {Error}'
+                ) from Error
+            Cies[Cie] = Metadata
+            print(
+                f'CIE 0x{Cie:08X}: '
+                f'{Metadata["Augmentation"]}, '
+                f'FDE encoding '
+                f'0x{Metadata["FdeEncoding"]:02X}'
+            )
         End = Start+Span
         if Fde+8+Initial != Start or Span <= 0 or Start < PreviousEnd:
             raise ValueError(f'Invalid or overlapping FDE at 0x{Fde:X}')
@@ -65,6 +249,7 @@ def Extract(Data):
         Offset(Start, Span)
         Rows.append((f'0x{Start:08X}',f'0x{End:08X}',Span,f'0x{Fde:08X}',f'0x{Cie:08X}'))
         PreviousEnd = End
+    print(f'Unique CIE records: {len(Cies):,}')
     return Rows
 
 

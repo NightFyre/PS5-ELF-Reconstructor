@@ -3,13 +3,14 @@
 #
 # NightFyre Frameworks
 # PS5 ELF Reconstruction Utility
-# Version 0.1.0
+# Version 0.1.2
 #
 
 import argparse
 import csv
 import struct
 from pathlib import Path
+from extract_functions import ParseCie, ReadLEB128
 
 PT_LOAD = 1
 PT_DYNAMIC = 2
@@ -187,6 +188,150 @@ class ElfReconstructor:
             **Options
         )
 
+    def DiscoverExceptionTable(self, Ranges, GapStart, GapEnd):
+
+        if GapEnd <= GapStart:
+            return None
+
+        GapSize = GapEnd - GapStart
+
+        Offset = self.RvaToOffset(GapStart, GapSize)
+        Region = self.m_Data[Offset:Offset + GapSize]
+
+        # Ignore empty alignment padding.
+        if not any(Region):
+            return None
+
+        Cies = {}
+        References = set()
+        Outside = set()
+
+        for Range in Ranges:
+
+            Cie = int(Range["CieRva"], 16)
+            Fde = int(Range["FdeRva"], 16)
+
+            # Parse each unique CIE only once.
+            if Cie not in Cies:
+
+                CieOffset = self.RvaToOffset(Cie, 8)
+
+                Length, Id = struct.unpack_from(
+                    "<II",
+                    self.m_Data,
+                    CieOffset
+                )
+
+                if Id or Length == 0xFFFFFFFF:
+                    raise ValueError(
+                        f"Invalid CIE at 0x{Cie:X}"
+                    )
+
+                self.RvaToOffset(Cie, Length + 4)
+
+                Cies[Cie] = ParseCie(
+                    self.m_Data,
+                    CieOffset,
+                    Length
+                )
+
+            Metadata = Cies[Cie]
+
+            Encoding = Metadata["LsdaEncoding"]
+
+            if Encoding is None or Encoding == 0xFF:
+                continue
+
+            # Currently support PC-relative signed 32-bit
+            # LSDA pointers.
+            if Encoding != 0x1B:
+                print(
+                    f"Unsupported LSDA encoding: "
+                    f"0x{Encoding:02X}"
+                )
+                return None
+
+            FdeOffset = self.RvaToOffset(Fde, 16)
+
+            Length = struct.unpack_from(
+                "<I",
+                self.m_Data,
+                FdeOffset
+            )[0]
+
+            if Length < 12 or Length == 0xFFFFFFFF:
+                raise ValueError(
+                    f"Invalid FDE at 0x{Fde:X}"
+                )
+
+            self.RvaToOffset(Fde, Length + 4)
+
+            Limit = FdeOffset + Length + 4
+
+            # Skip the fixed FDE fields and decode
+            # the variable-length augmentation size.
+            Cursor = FdeOffset + 0x10
+
+            AugLength, Cursor = ReadLEB128(
+                self.m_Data,
+                Cursor,
+                Limit
+            )
+
+            if AugLength == 0:
+                continue
+
+            if AugLength != 4 or Cursor + 4 > Limit:
+                print(
+                    f"Unsupported FDE augmentation "
+                    f"at 0x{Fde:X}"
+                )
+                return None
+
+            Relative = struct.unpack_from(
+                "<i",
+                self.m_Data,
+                Cursor
+            )[0]
+
+            if not Relative:
+                continue
+
+            PointerRva = Fde + Cursor - FdeOffset
+            Lsda = PointerRva + Relative
+
+            if GapStart <= Lsda < GapEnd:
+                References.add(Lsda)
+            else:
+                Outside.add(Lsda)
+
+        if not References:
+            return None
+
+        if Outside:
+            print(
+                f"LSDA references outside candidate "
+                f"region: {len(Outside):,}"
+            )
+            return None
+
+        # Require evidence that the candidate region
+        # begins at an actual LSDA record.
+        if min(References) != GapStart:
+            return None
+
+        print(
+            f"Exception table:   "
+            f"0x{GapStart:08X} - 0x{GapEnd:08X}"
+        )
+
+        print(
+            f"Unique LSDAs:      "
+            f"{len(References):,}"
+        )
+
+        return GapStart, GapSize
+
     def Reconstruct(self, CsvPath):
 
         Loads = [
@@ -260,6 +405,30 @@ class ElfReconstructor:
             EhHeader[5],
             Alignment=4
         )
+
+        # Discover exception-handling metadata between
+        # the unwind header and frame sections.
+        GapStart = EhHeader[3] + EhHeader[5]
+        GapEnd = EhStart
+
+        ExceptionTable = self.DiscoverExceptionTable(
+            Ranges,
+            GapStart,
+            GapEnd
+        )
+
+        if ExceptionTable is not None:
+
+            Address, Size = ExceptionTable
+
+            self.AddMappedSection(
+                ".gcc_except_table",
+                SHT_PROGBITS,
+                SHF_ALLOC,
+                Address,
+                Size,
+                Alignment=4
+            )
 
         self.AddMappedSection(
             ".eh_frame",

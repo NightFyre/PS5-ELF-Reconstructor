@@ -53,3 +53,50 @@
 - Decompilation accuracy: PARTIAL
 - Sony NID resolution: PENDING
 - Cross-title compatibility: UNTESTED
+
+## v0.1.2 - Cross-title compatibility
+
+### Validated executables
+
+| Title | Function ranges | Dynamic symbols | Sections |
+|---|---:|---:|---:|
+| GTA VI | 275856 | 737 | 18 |
+| Demon's Souls | 132353 | 1175 | 17 |
+| Elden Ring | 230453 | 1580 | 17 |
+| GTA V | 101673 | 1412 | 18 |
+| Total | 740335 | 4904 | 70 |
+
+### Improvements
+
+- Structured CIE augmentation parsing.
+- ULEB128 and SLEB128 decoding.
+- Support for zR and zPLR augmentation formats.
+- Personality and LSDA encoding discovery.
+- Automatic exception-table section reconstruction.
+- No hardcoded title-specific addresses.
+
+### GTA V exception table
+
+- Start RVA: 0x03486954
+- End RVA: 0x03489DA0
+- Size: 0x344C
+- Unique LSDA records: 204
+- References outside section: 0
+
+### Regression results
+
+GTA VI, Demon's Souls and Elden Ring:
+
+- Identical recovered function ranges.
+- Byte-identical reconstructed ELF outputs.
+
+### Known limitations
+
+- Supports validated version-one CIE formats.
+- FDE decoding currently requires DW_EH_PE_pcrel/sdata4.
+- Exception-table discovery currently targets regions
+  between the unwind header and frame sections.
+- Original section boundaries are inferred from metadata.
+- Sony NID resolution is not implemented.
+- Additional cross-title IDA testing remains pending.
+
