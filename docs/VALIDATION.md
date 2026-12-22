@@ -114,3 +114,29 @@ GTA VI, Demon's Souls and Elden Ring:
 | Total | 408209 | 0 | 182.11s |
 
 Demon's Souls validated using the portable importer.
+
+## v0.1.3 - NID resolution (historical validation)
+
+Validated with IDA 7.6 on Demon's Souls, using the automatically discovered
+`cfg/ps5_symbols.txt` database:
+
+| Metric | Result |
+|---|---:|
+| Unique NIDs | 196471 |
+| Imports eligible for resolution | 1172 |
+| Resolved | 1148 |
+| Unresolved | 24 |
+| Ambiguous | 0 |
+| Failed | 0 |
+| Coverage | 97.95% |
+
+- IDA import-name metadata synchronization: PASS.
+- Existing IDB compatibility: PASS.
+
+The v0.1.0 and v0.1.2 entries above are retained as historical milestones, not
+claims that their pending features are still pending in v0.1.3.
+
+## Release-audit regression
+
+See [RELEASE_AUDIT.md](RELEASE_AUDIT.md) for new test results, limitations and the
+commands to repeat the cross-title comparison on the original local fixtures.

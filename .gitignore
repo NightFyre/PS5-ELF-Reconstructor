@@ -31,6 +31,7 @@ input/
 # Local configuration
 .env
 config.local.json
+ps5_symbols.txt
 
 # Editor
 .vscode/
