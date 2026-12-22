@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Executable images
+*.bin
+*.elf
+*.self
+*.sprx
+*.prx
+*.exfat
+
+# IDA databases
+*.idb
+*.i64
+*.id0
+*.id1
+*.id2
+*.nam
+*.til
+
+# Generated analysis
+*.csv
+*.log
+function_rvas.txt
+analysis/
+output/
+input/
+
+# Local configuration
+.env
+config.local.json
+
+# Editor
+.vscode/

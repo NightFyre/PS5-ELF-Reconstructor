@@ -1,0 +1,589 @@
+
+#!/usr/bin/env python3
+#
+# NightFyre Frameworks
+# PS5 ELF Reconstruction Utility
+# Version 0.1.0
+#
+
+import argparse
+import csv
+import struct
+from pathlib import Path
+
+PT_LOAD = 1
+PT_DYNAMIC = 2
+PT_GNU_EH_FRAME = 0x6474E550
+PT_GNU_RELRO = 0x6474E552
+
+SHT_NULL = 0
+SHT_PROGBITS = 1
+SHT_SYMTAB = 2
+SHT_STRTAB = 3
+SHT_RELA = 4
+SHT_HASH = 5
+SHT_DYNAMIC = 6
+SHT_NOBITS = 8
+SHT_DYNSYM = 11
+
+SHF_WRITE = 1
+SHF_ALLOC = 2
+SHF_EXECINSTR = 4
+
+ELF_HEADER = "<16sHHIQQQIHHHHHH"
+PROGRAM_HEADER = "<IIQQQQQQ"
+SECTION_HEADER = "<IIQQQQIIQQ"
+SYMBOL_ENTRY = "<IBBHQQ"
+
+
+class ElfReconstructor:
+
+    def __init__(self, Input):
+
+        self.m_Data = bytearray(Path(Input).read_bytes())
+        self.m_Header = list(
+            struct.unpack_from(ELF_HEADER, self.m_Data)
+        )
+
+        if self.m_Data[:6] != b"\x7fELF\x02\x01":
+            raise ValueError("Expected little-endian ELF64")
+
+        if self.m_Header[2] != 62:
+            raise ValueError("Expected x86-64 executable")
+
+        self.m_Programs = []
+        self.m_Sections = []
+        self.m_Dynamic = {}
+        self.m_SectionNames = bytearray(b"\x00")
+
+        for Index in range(self.m_Header[10]):
+
+            Offset = (
+                self.m_Header[5] +
+                Index * self.m_Header[9]
+            )
+
+            self.m_Programs.append(
+                struct.unpack_from(
+                    PROGRAM_HEADER,
+                    self.m_Data,
+                    Offset
+                )
+            )
+
+        self.AddSection("", SHT_NULL)
+
+        Dynamic = self.GetProgram(PT_DYNAMIC)
+
+        for Tag, Value in struct.iter_unpack(
+            "<qQ",
+            self.m_Data[
+                Dynamic[2]:Dynamic[2] + Dynamic[5]
+            ]
+        ):
+
+            if Tag == 0:
+                break
+
+            self.m_Dynamic[Tag] = Value
+
+    def GetProgram(self, Type):
+
+        for Program in self.m_Programs:
+
+            if Program[0] == Type:
+                return Program
+
+        raise ValueError(f"Missing program type 0x{Type:X}")
+
+    def RvaToOffset(self, Rva, Size=1):
+
+        for Program in self.m_Programs:
+
+            if Program[0] != PT_LOAD:
+                continue
+
+            Offset = Program[2]
+            Address = Program[3]
+            FileSize = Program[5]
+
+            if Address <= Rva and \
+               Rva + Size <= Address + FileSize:
+
+                return Offset + Rva - Address
+
+        raise ValueError(f"Unmapped RVA 0x{Rva:X}")
+
+    def AppendData(self, Data, Alignment=1):
+
+        Padding = (-len(self.m_Data)) % Alignment
+
+        self.m_Data.extend(b"\x00" * Padding)
+
+        Offset = len(self.m_Data)
+
+        self.m_Data.extend(Data)
+
+        return Offset
+
+    def AddSection(
+        self,
+        Name,
+        Type,
+        Flags=0,
+        Address=0,
+        Offset=0,
+        Size=0,
+        Link=0,
+        Info=0,
+        Alignment=0,
+        EntrySize=0
+    ):
+
+        NameOffset = 0
+
+        if Name:
+
+            NameOffset = len(self.m_SectionNames)
+
+            self.m_SectionNames.extend(
+                Name.encode() + b"\x00"
+            )
+
+        Index = len(self.m_Sections)
+
+        self.m_Sections.append((
+            NameOffset,
+            Type,
+            Flags,
+            Address,
+            Offset,
+            Size,
+            Link,
+            Info,
+            Alignment,
+            EntrySize
+        ))
+
+        return Index
+
+    def AddMappedSection(
+        self,
+        Name,
+        Type,
+        Flags,
+        Address,
+        Size,
+        **Options
+    ):
+
+        return self.AddSection(
+            Name,
+            Type,
+            Flags,
+            Address,
+            self.RvaToOffset(Address, Size),
+            Size,
+            **Options
+        )
+
+    def Reconstruct(self, CsvPath):
+
+        Loads = [
+            P for P in self.m_Programs
+            if P[0] == PT_LOAD
+        ]
+
+        Text = next(
+            P for P in Loads
+            if P[1] & 1
+        )
+
+        TextIndex = self.AddSection(
+            ".text",
+            SHT_PROGBITS,
+            SHF_ALLOC | SHF_EXECINSTR,
+            Text[3],
+            Text[2],
+            Text[5],
+            Alignment=16
+        )
+
+        # Recover unwind section boundaries.
+        EhHeader = self.GetProgram(PT_GNU_EH_FRAME)
+
+        Version, PtrEnc, CountEnc, TableEnc, \
+            EhOffset, Count = struct.unpack_from(
+                "<BBBBiI",
+                self.m_Data,
+                EhHeader[2]
+            )
+
+        if (Version, PtrEnc, CountEnc, TableEnc) != \
+           (1, 0x1B, 0x03, 0x3B):
+
+            raise ValueError("Unsupported unwind encoding")
+
+        EhStart = EhHeader[3] + 4 + EhOffset
+
+        with open(CsvPath, newline="") as File:
+            Ranges = list(csv.DictReader(File))
+
+        if len(Ranges) != Count:
+            raise ValueError("Incomplete FDE range table")
+
+        LastFde = max(
+            int(R["FdeRva"], 16)
+            for R in Ranges
+        )
+
+        LastLength = struct.unpack_from(
+            "<I",
+            self.m_Data,
+            self.RvaToOffset(LastFde, 4)
+        )[0]
+
+        EhEnd = LastFde + 4 + LastLength
+
+        Terminator = self.RvaToOffset(EhEnd, 4)
+
+        if self.m_Data[Terminator:Terminator + 4] == \
+           b"\x00" * 4:
+
+            EhEnd += 4
+
+        self.AddMappedSection(
+            ".eh_frame_hdr",
+            SHT_PROGBITS,
+            SHF_ALLOC,
+            EhHeader[3],
+            EhHeader[5],
+            Alignment=4
+        )
+
+        self.AddMappedSection(
+            ".eh_frame",
+            SHT_PROGBITS,
+            SHF_ALLOC,
+            EhStart,
+            EhEnd - EhStart,
+            Alignment=4
+        )
+
+        # Remaining read-only data.
+        ReadOnly = next(
+            P for P in Loads
+            if P[3] <= EhStart < P[3] + P[5]
+        )
+
+        ReadOnlyEnd = ReadOnly[3] + ReadOnly[5]
+
+        if ReadOnlyEnd > EhEnd:
+
+            self.AddMappedSection(
+                ".rodata",
+                SHT_PROGBITS,
+                SHF_ALLOC,
+                EhEnd,
+                ReadOnlyEnd - EhEnd,
+                Alignment=4
+            )
+
+        # Writable and RELRO load segments.
+        Relro = self.GetProgram(PT_GNU_RELRO)
+
+        for Program in Loads:
+
+            if not Program[1] & 2:
+                continue
+
+            Address = Program[3]
+            Offset = Program[2]
+            FileSize = Program[5]
+            MemSize = Program[6]
+
+            Name = ".data"
+
+            if Address == Relro[3]:
+                Name = ".data.rel.ro"
+
+            if FileSize:
+
+                self.AddSection(
+                    Name,
+                    SHT_PROGBITS,
+                    SHF_ALLOC | SHF_WRITE,
+                    Address,
+                    Offset,
+                    FileSize,
+                    Alignment=8
+                )
+
+            if MemSize > FileSize:
+
+                self.AddSection(
+                    ".bss" if Name == ".data"
+                    else ".relro.bss",
+                    SHT_NOBITS,
+                    SHF_ALLOC | SHF_WRITE,
+                    Address + FileSize,
+                    Offset + FileSize,
+                    MemSize - FileSize,
+                    Alignment=1
+                )
+
+        # Original dynamic linking metadata.
+        D = self.m_Dynamic
+
+        DynStr = self.AddMappedSection(
+            ".dynstr",
+            SHT_STRTAB,
+            SHF_ALLOC,
+            D[0x05],
+            D[0x0A],
+            Alignment=1
+        )
+
+        HashOffset = self.RvaToOffset(D[0x04], 8)
+
+        Buckets, Chains = struct.unpack_from(
+            "<II",
+            self.m_Data,
+            HashOffset
+        )
+
+        DynSymSize = Chains * D[0x0B]
+        HashSize = 8 + 4 * (Buckets + Chains)
+
+        if D.get(0x6100003F, DynSymSize) != DynSymSize:
+            raise ValueError("Dynamic symbol size mismatch")
+
+        if D.get(0x6100003D, HashSize) != HashSize:
+            raise ValueError("Hash table size mismatch")
+
+        DynSymOffset = self.RvaToOffset(
+            D[0x06],
+            DynSymSize
+        )
+
+        FirstGlobal = Chains
+
+        for Index in range(Chains):
+
+            Info = self.m_Data[
+                DynSymOffset + Index * D[0x0B] + 4
+            ]
+
+            if Info >> 4:
+                FirstGlobal = Index
+                break
+
+        DynSym = self.AddMappedSection(
+            ".dynsym",
+            SHT_DYNSYM,
+            SHF_ALLOC,
+            D[0x06],
+            DynSymSize,
+            Link=DynStr,
+            Info=FirstGlobal,
+            Alignment=8,
+            EntrySize=D[0x0B]
+        )
+
+        self.AddMappedSection(
+            ".rela.plt",
+            SHT_RELA,
+            SHF_ALLOC,
+            D[0x17],
+            D[0x02],
+            Link=DynSym,
+            Alignment=8,
+            EntrySize=D[0x09]
+        )
+
+        self.AddMappedSection(
+            ".rela.dyn",
+            SHT_RELA,
+            SHF_ALLOC,
+            D[0x07],
+            D[0x08],
+            Link=DynSym,
+            Alignment=8,
+            EntrySize=D[0x09]
+        )
+
+        self.AddMappedSection(
+            ".hash",
+            SHT_HASH,
+            SHF_ALLOC,
+            D[0x04],
+            HashSize,
+            Link=DynSym,
+            Alignment=4,
+            EntrySize=4
+        )
+
+        Dynamic = self.GetProgram(PT_DYNAMIC)
+
+        self.AddSection(
+            ".dynamic",
+            SHT_DYNAMIC,
+            SHF_ALLOC | SHF_WRITE,
+            Dynamic[3],
+            Dynamic[2],
+            Dynamic[5],
+            Link=DynStr,
+            Alignment=8,
+            EntrySize=16
+        )
+
+        # Generate synthetic function symbols.
+        Strings = bytearray(b"\x00")
+        Symbols = bytearray(24)
+
+        PreviousEnd = Text[3]
+
+        for Range in Ranges:
+
+            Start = int(Range["StartRva"], 16)
+            End = int(Range["EndRva"], 16)
+            Size = int(Range["Size"])
+
+            if not (
+                PreviousEnd <= Start < End
+                <= Text[3] + Text[5]
+            ):
+                raise ValueError("Invalid function range")
+
+            if End - Start != Size:
+                raise ValueError("Function size mismatch")
+
+            PreviousEnd = End
+
+            NameOffset = len(Strings)
+
+            Strings.extend(
+                f"sub_{Start:08X}".encode() + b"\x00"
+            )
+
+            Symbols.extend(
+                struct.pack(
+                    SYMBOL_ENTRY,
+                    NameOffset,
+                    0x02,  # STB_LOCAL | STT_FUNC
+                    0,
+                    TextIndex,
+                    Start,
+                    Size
+                )
+            )
+
+        StringOffset = self.AppendData(Strings)
+
+        StrTab = self.AddSection(
+            ".strtab",
+            SHT_STRTAB,
+            Offset=StringOffset,
+            Size=len(Strings),
+            Alignment=1
+        )
+
+        SymbolOffset = self.AppendData(Symbols, 8)
+
+        self.AddSection(
+            ".symtab",
+            SHT_SYMTAB,
+            Offset=SymbolOffset,
+            Size=len(Symbols),
+            Link=StrTab,
+            Info=len(Ranges) + 1,
+            Alignment=8,
+            EntrySize=24
+        )
+
+        print(f"Recovered symbols: {len(Ranges):,}")
+        print(f"Dynamic symbols:   {Chains:,}")
+        print(f"EH frame start:    0x{EhStart:08X}")
+        print(f"EH frame end:      0x{EhEnd:08X}")
+
+    def Save(self, Output, StandardElf=False):
+
+        NameIndex = self.AddSection(
+            ".shstrtab",
+            SHT_STRTAB,
+            Alignment=1
+        )
+
+        NameOffset = self.AppendData(
+            self.m_SectionNames
+        )
+
+        Section = list(self.m_Sections[NameIndex])
+
+        Section[4] = NameOffset
+        Section[5] = len(self.m_SectionNames)
+
+        self.m_Sections[NameIndex] = tuple(Section)
+
+        Table = b"".join(
+            struct.pack(SECTION_HEADER, *Section)
+            for Section in self.m_Sections
+        )
+
+        TableOffset = self.AppendData(Table, 8)
+
+        if StandardElf:
+            self.m_Header[1] = 3  # ET_DYN
+
+        self.m_Header[6] = TableOffset
+        self.m_Header[11] = 64
+        self.m_Header[12] = len(self.m_Sections)
+        self.m_Header[13] = NameIndex
+
+        struct.pack_into(
+            ELF_HEADER,
+            self.m_Data,
+            0,
+            *self.m_Header
+        )
+
+        Path(Output).write_bytes(self.m_Data)
+
+        print(f"Section count:     {len(self.m_Sections)}")
+        print(f"Section table:     0x{TableOffset:X}")
+        print(f"ELF type:          0x{self.m_Header[1]:04X}")
+        print(f"Output size:       {len(self.m_Data):,} bytes")
+        print(f"Exported:          {Output}")
+
+
+def Main():
+
+    Parser = argparse.ArgumentParser()
+
+    Parser.add_argument("Input")
+    Parser.add_argument("Ranges")
+    Parser.add_argument("Output")
+    Parser.add_argument(
+        "--standard-elf",
+        action="store_true"
+    )
+
+    Args = Parser.parse_args()
+
+    if Path(Args.Input).resolve() == \
+       Path(Args.Output).resolve():
+
+        raise ValueError("Output must not overwrite input")
+
+    Elf = ElfReconstructor(Args.Input)
+
+    Elf.Reconstruct(Args.Ranges)
+
+    Elf.Save(
+        Args.Output,
+        Args.standard_elf
+    )
+
+
+if __name__ == "__main__":
+    Main()
