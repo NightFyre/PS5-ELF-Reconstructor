@@ -2,7 +2,11 @@
 # ============================================================================
 # NightFyre Frameworks
 # PS5 ELF Reconstructor - ELF Reconstruction
-# Version: 0.1.3
+# Version: 0.1.4
+#
+# Research references: See CREDITS.md
+# Adaptation: NightFyre / xCENTx
+# Additional attribution: CREDITS.md
 # ============================================================================
 
 import argparse

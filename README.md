@@ -1,6 +1,6 @@
 # PS5 ELF Reconstructor
 
-**NightFyre Frameworks | v0.1.3**
+**NightFyre Frameworks | v0.1.4**
 
 A standalone Python toolchain for reconstructing sectionless PlayStation 5 ELF executables for static analysis and reverse engineering.
 
@@ -73,20 +73,28 @@ python3 -m unittest discover -s tests -v
 ```
 
 The suite uses synthetic ELF fixtures and mocked IDA APIs. For cross-title regression
-testing against the original implementation, see [Validation](docs/VALIDATION.md)
-and the [release audit](docs/RELEASE_AUDIT.md).
+testing against the original implementation, see [Validation](docs/VALIDATION.md).
 
 ## Validation
 
-| Title | Recovered functions |
-|---|---:|
-| Grand Theft Auto VI | 275,856 |
-| Elden Ring | 230,453 |
-| Demon's Souls | 132,353 |
-| Grand Theft Auto V | 101,673 |
-| **Total** | **740,335** |
+| Title | Recovered functions | Dynamic symbols | Sections |
+|---|---:|---:|---:|
+| Grand Theft Auto VI | 275,856 | 737 | 18 |
+| Elden Ring | 230,453 | 1,580 | 17 |
+| Demon's Souls | 132,353 | 1,175 | 17 |
+| Grand Theft Auto V | 101,673 | 1,412 | 18 |
+| **Total** | **740,335** | **4,904** | **70** |
 
-Demon's Souls NID resolution achieved 97.95% coverage using a lookup table containing 196,471 unique NIDs.
+All four titles passed cross-title regression testing against the
+original v0.1.3 implementation, producing byte-identical repaired
+ELFs, function CSVs and reconstructed ELF outputs.
+
+The v0.1.4 standard-library regression suite passes all seven tests.
+
+Demon's Souls NID resolution achieved 97.95% coverage using a lookup
+table containing 196,471 unique NIDs.
+
+See [Validation](docs/VALIDATION.md) for detailed results.
 
 ## Limitations
 
@@ -99,15 +107,29 @@ Demon's Souls NID resolution achieved 97.95% coverage using a lookup table conta
 
 ## Credits
 
-Developed under NightFyre Frameworks.
+Adapted under NightFyre Frameworks.
 
-The NID encoding and IDA import metadata handling reference flatz's
-[IDA PS5 ELF plugin](https://github.com/flatz/ida_ps5_elf_plugin) (`ps5_elf.py`).
-The original development also used Julien Lgy's
-[PS5-SELF-TO-ELF](https://github.com/julienlgy/PS5-SELF-TO-ELF) as a reference for
-validating ELF header repair; it is not a runtime dependency.
+Credit belongs to the original developers, researchers and contributors
+whose work made this toolchain possible.
 
-Upstream author/license verification and the project distribution license remain
-release approval items; see the [release audit](docs/RELEASE_AUDIT.md).
+- **flatz / Aleksei Kulaev** - PS5 ELF research and IDA PS5 ELF plugin.
+- **SiSTR0** - IDA PS5 ELF plugin contributor.
+- **buzzer-re** - IDA PS5 ELF plugin contributor.
+- **Igor Skochinsky** - GCC exception table and EH frame parser.
+- **Julien Legay (julienlgy)** - PS5-SELF-TO-ELF.
+- **NightFyre / xCENTx** - Adaptation.
 
-No proprietary game executables are distributed with this project.
+See [CREDITS.md](CREDITS.md) for upstream references, reviewed
+revisions and additional acknowledgments.
+
+## Licensing
+
+No project-wide license has been established.
+
+Original developers retain their respective rights. Applicable
+upstream copyright notices and licensing terms must be preserved.
+
+See [CREDITS.md](CREDITS.md) for upstream licensing findings.
+
+No proprietary game executables, Sony SDK assets, symbol databases
+or IDA databases are distributed with this project.
