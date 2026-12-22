@@ -136,7 +136,101 @@ Validated with IDA 7.6 on Demon's Souls, using the automatically discovered
 The v0.1.0 and v0.1.2 entries above are retained as historical milestones, not
 claims that their pending features are still pending in v0.1.3.
 
-## Release-audit regression
+## v0.1.3 - Refactor regression
 
-See [RELEASE_AUDIT.md](RELEASE_AUDIT.md) for new test results, limitations and the
-commands to repeat the cross-title comparison on the original local fixtures.
+Validated on Terminus on December 22, 2026.
+
+- Baseline commit: `36535cf`
+- Refactored commit: `f6b1274`
+- Merge commit: `0d923b9`
+
+### Cross-title regression
+
+| Title | Function ranges | Dynamic symbols | Sections | Result |
+|---|---:|---:|---:|---|
+| GTA VI | 275856 | 737 | 18 | PASS |
+| Demon's Souls | 132353 | 1175 | 17 | PASS |
+| Elden Ring | 230453 | 1580 | 17 | PASS |
+| GTA V | 101673 | 1412 | 18 | PASS |
+| **Total** | **740335** | **4904** | **70** | **PASS** |
+
+### Reconstructed executable sizes
+
+| Title | Size (bytes) |
+|---|---:|
+| GTA VI | 205442080 |
+| Demon's Souls | 51431856 |
+| Elden Ring | 89638600 |
+| GTA V | 74537248 |
+| **Total** | **421049784** |
+
+All four title fixtures produced identical SHA-256 hashes between
+the original and refactored implementations for:
+
+- Repaired ELF output.
+- Recovered function range CSV.
+- Reconstructed ELF output.
+
+Cross-title testing used previously repaired executables.
+Malformed ELF header repair was independently tested using
+synthetic fixtures.
+
+### Additional validation
+
+- Standard and original Sony ELF types: PASS.
+- Original executable body preservation: PASS.
+- Program header preservation: PASS.
+- Synthetic zR and zPLR unwind fixtures: PASS.
+- LSDA exception table reconstruction: PASS.
+- NID lookup equivalence (196471 entries): PASS.
+- Live IDA 7.6 smoke test: PASS (maintainer-reported).
+- Automated regression suite: 7/7 PASS.
+
+## v0.1.4 - Attribution and documentation
+
+Version 0.1.4 introduces developer attribution, standardized source
+headers and updated project documentation.
+
+No functional implementation changes are intended.
+
+### Automated regression
+
+Executed on Terminus on December 22, 2026.
+
+| Test | Result |
+|---|---|
+| IDA autoanalysis restoration | PASS |
+| IDA function registration | PASS |
+| IDA import resolution | PASS |
+| Invalid input handling | PASS |
+| NID lookup | PASS |
+| ELF reconstruction | PASS |
+| Truncated program and protected range table | PASS |
+
+- Tests executed: 7
+- Tests passed: 7
+- Failures: 0
+- Duration: 1.020 seconds
+- New production dependencies: None
+
+The cross-title results above were obtained during the v0.1.3
+refactor regression. The v0.1.4 automated regression was executed
+after updating the source headers.
+
+## Current implementation limitations
+
+- Function recovery depends on available DWARF unwind information.
+- Supported CIE and FDE encodings remain limited to validated formats.
+- Original ELF section boundaries are inferred rather than recovered.
+- Unknown NIDs remain unresolved.
+- IDA import library grouping is not reconstructed.
+- IDA netnode synchronization was validated with IDA 7.6.
+- Failed netnode writes are not counted separately.
+- Reconstructed executables are intended for static analysis only.
+
+## Attribution
+
+See [CREDITS.md](../CREDITS.md) for original developers,
+upstream references and licensing considerations.
+
+NightFyre / xCENTx - Adaptation.

@@ -2,7 +2,12 @@
 # ============================================================================
 # NightFyre Frameworks
 # PS5 ELF Reconstructor - ELF Header Repair
-# Version: 0.1.3
+# Version: 0.1.4
+#
+# Reference implementation: Julien Legay (julienlgy)
+# https://github.com/julienlgy/PS5-SELF-TO-ELF
+# Adaptation: NightFyre / xCENTx
+# Additional attribution: CREDITS.md
 # ============================================================================
 
 import argparse

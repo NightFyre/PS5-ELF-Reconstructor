@@ -2,7 +2,10 @@
 # ============================================================================
 # NightFyre Frameworks
 # PS5 ELF Reconstructor - Cross-title Regression Comparison
-# Version: 0.1.3
+# Version: 0.1.4
+#
+# Adaptation: NightFyre / xCENTx
+# Additional attribution: CREDITS.md
 # ============================================================================
 
 import argparse

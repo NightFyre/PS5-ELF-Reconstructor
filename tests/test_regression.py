@@ -1,7 +1,10 @@
 # ============================================================================
 # NightFyre Frameworks
 # PS5 ELF Reconstructor - Regression Tests
-# Version: 0.1.3
+# Version: 0.1.4
+#
+# Adaptation: NightFyre / xCENTx
+# Additional attribution: CREDITS.md
 # ============================================================================
 
 import csv
