@@ -1,14 +1,12 @@
-
-#
+# ============================================================================
 # NightFyre Frameworks
-# PS5 Function Importer
-# Version 0.1.0
-#
-# IDAPython 7.6 / Python 3.8
-#
+# PS5 ELF Reconstructor - IDA Function Importer
+# Version: 0.1.3
+# ============================================================================
 
 import csv
 import time
+from pathlib import Path
 
 import ida_auto
 import ida_bytes
@@ -18,19 +16,15 @@ import ida_nalt
 import ida_segment
 import ida_ua
 
-from pathlib import Path
-import ida_kernwin
 
 
-# Set to 1000 for the initial test.
-# Set to 0 to import all recovered ranges.
+# Zero imports all recovered ranges; a positive value limits the import.
 IMPORT_LIMIT = 0
 
 PROGRESS_INTERVAL = 5000
 
 
 def ImportFunction(Start, End):
-
     Segment = ida_segment.getseg(Start)
 
     if not Segment:
@@ -46,7 +40,6 @@ def ImportFunction(Start, End):
     Function = ida_funcs.get_func(Start)
 
     if Function:
-
         if Function.start_ea != Start:
             return "OVERLAP"
 
@@ -58,10 +51,8 @@ def ImportFunction(Start, End):
     # Ensure the entry point is an instruction.
     Flags = ida_bytes.get_full_flags(Start)
 
-    if not ida_bytes.is_code(Flags):
-
-        if not ida_ua.create_insn(Start):
-            return "INSTRUCTION_FAILED"
+    if not ida_bytes.is_code(Flags) and not ida_ua.create_insn(Start):
+        return "INSTRUCTION_FAILED"
 
     # Register the recovered unwind range.
     if not ida_funcs.add_func(Start, End):
@@ -74,14 +65,12 @@ def ImportFunction(Start, End):
 
     if Function.start_ea != Start or \
        Function.end_ea != End:
-
         return "BOUNDARY_MISMATCH"
 
     return "CREATED"
 
 
 def Main():
-
     # Select the recovered function range table.
     CsvPath = ida_kernwin.ask_file(
         False,
@@ -136,18 +125,15 @@ def Main():
 
     ida_auto.enable_auto(False)
 
-    ida_kernwin.show_wait_box(
-        "Importing recovered PS5 functions..."
-    )
-
+    WaitBoxShown = False
     try:
+        ida_kernwin.show_wait_box("Importing recovered PS5 functions...")
+        WaitBoxShown = True
 
         with open(LogPath, "w") as Log:
-
             Log.write("Start,End,Result\n")
 
-            for Index, Range in enumerate(Ranges):
-
+            for Range in Ranges:
                 if ida_kernwin.user_cancelled():
                     print("\nImport cancelled.")
                     break
@@ -166,7 +152,6 @@ def Main():
                 Processed += 1
 
                 if Result not in ("CREATED", "EXISTING"):
-
                     Log.write(
                         f"0x{Start:X},"
                         f"0x{End:X},"
@@ -174,7 +159,6 @@ def Main():
                     )
 
                 if Processed % PROGRESS_INTERVAL == 0:
-
                     Elapsed = time.time() - StartTime
 
                     Rate = Processed / max(Elapsed, 0.001)
@@ -190,10 +174,11 @@ def Main():
                     print(Message.replace("\n", " | "))
 
     finally:
-
-        ida_kernwin.hide_wait_box()
-
-        ida_auto.enable_auto(PreviousAnalysis)
+        try:
+            if WaitBoxShown:
+                ida_kernwin.hide_wait_box()
+        finally:
+            ida_auto.enable_auto(PreviousAnalysis)
 
     Elapsed = time.time() - StartTime
 

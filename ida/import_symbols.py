@@ -1,12 +1,12 @@
-# ============================================================
+# ============================================================================
 # NightFyre Frameworks
-# PS5 ELF Reconstructor
-# IDA Import Symbol Resolver
+# PS5 ELF Reconstructor - IDA Import Symbol Resolver
 # Version: 0.1.3
-# ============================================================
+# ============================================================================
 
 import base64
 import hashlib
+from pathlib import Path
 
 import ida_name
 import ida_nalt
@@ -14,8 +14,6 @@ import ida_kernwin
 import ida_netnode
 
 import ida_diskio
-from pathlib import Path
-
 
 NID_SUFFIX = bytes.fromhex(
     "518D64A635DED8C1E6B039B1C3E55230"
@@ -32,10 +30,10 @@ def EncodeNid(Name):
     ).decode("ascii").rstrip("=").replace("/", "-")
 
 
-def LoadSymbols(Path):
+def LoadSymbols(SymbolPath):
     Symbols = {}
 
-    with open(Path, "r", encoding="utf-8") as File:
+    with Path(SymbolPath).open("r", encoding="utf-8") as File:
         for Line in File:
             Name = Line.strip().split(":", 1)[0]
 
@@ -45,6 +43,7 @@ def LoadSymbols(Path):
             Nid = EncodeNid(Name)
             Symbols.setdefault(Nid, set()).add(Name)
 
+            # Include the alternate underscore-prefixed spelling without duplicating names.
             Alternate = "_" + Name.lstrip("_")
             Nid = EncodeNid(Alternate)
             Symbols.setdefault(Nid, set()).add(Alternate)
@@ -77,11 +76,13 @@ def Main():
         "Skipped": 0
     }
 
+    # IDA stores import names separately from the address-name database.
     ImportNode = ida_netnode.netnode(
         "$ IDALDR node for ids loading $"
     )
 
     def ResolveImport(Address, Name, Ordinal):
+        # Returning True tells IDA to continue enumerating imports.
         Stats["Total"] += 1
 
         if not Name:
@@ -115,13 +116,14 @@ def Main():
             Stats["Failed"] += 1
             return True
 
+        # Keep the import-name metadata in sync after a successful address rename.
         if ImportNode:
             ImportNode.supset_ea(
                 Address,
                 ResolvedName,
                 ida_netnode.stag
             )
-        
+
         Stats["Resolved"] += 1
 
         print(
